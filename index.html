@@ -60,6 +60,7 @@ main{padding:12px;max-width:1400px;margin:0 auto}
 .tx{flex:1;cursor:pointer;word-break:break-all;padding-top:3px}
 .meta{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
 .tag{font-size:12px;border-radius:5px;padding:1px 6px;background:#f2f4f7;color:#475467;text-decoration:none}
+.tag.mt{background:#eef4ff;color:#3538cd;font-weight:600;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block;vertical-align:middle} /* 출처 메모 주제 */
 .tag.late{background:#fee4e2;color:var(--red);font-weight:700}
 .tag.today{background:#fef0c7;color:#b54708;font-weight:700}
 .tag.from{background:#eef4ff;color:var(--pri)}
@@ -732,7 +733,7 @@ function renderTodo(pids, showWho){
       (x.rep ? '<span class="tag">🔁 ' + REP_LBL[x.rep] + '</span>' : "") +
       (subInfo(x) ? '<span class="tag prog">' + subInfo(x) + '</span>' : "") +
       (x.from ? '<span class="tag from">← ' + esc(x.from) + '</span>' : "") +
-      (x.memoId ? '<span class="tag">📝 메모</span>' : "") +
+      memoTag(x, o.pid) +
       (x.note ? '<span class="tag">💬</span>' : "") + '</div>' + subsInline(o.pid, x) + '</div></div>';
   };
   var sec = function(title, arr, cls){ return arr.length ? '<div class="grp"><h4 class="' + (cls || "") + '">' + title + ' (' + arr.length + ')</h4>' + arr.map(item).join("") + '</div>' : ""; };
@@ -757,6 +758,8 @@ function quickTodo(){
   var ni = $("#qTodo"); if (ni) ni.focus();
   toast(from ? tg.name + "에게 추가했습니다" : "추가했습니다" + (r.date ? " (" + fmtMD(r.date) + (r.rep ? " · " + REP_LBL[r.rep] : "") + ")" : ""));
 }
+/* 체크·일정에 출처 메모의 주제(첫 줄) 표시 — 누르면 그 메모로 이동 */
+function memoTag(x, pid){ if (!x || !x.memoId) return ""; var mp = x.memoPid || pid || "", m = null; try { m = getItem(mp, "memos", x.memoId); } catch (e) {} if (!m) return '<span class="tag">📝 메모</span>'; return '<span class="tag mt" title="출처 메모 열기: ' + esc(memoTitle(m)) + '" onclick="event.stopPropagation();goMemo(\'' + mp + '\',\'' + x.memoId + '\')">📝 ' + esc(memoTitle(m)) + '</span>'; }
 function getItem(pid, kind, id){ return live(P(pid)[kind]).filter(function(x){ return x.id === id; })[0]; }
 function toggleTodo(pid, id){
   if (!guard(pid)) return;
@@ -949,7 +952,8 @@ function rowHtml(o, showWho, dateLbl){
     (o.k === "ev" ? '<span class="tag">' + esc(evWhen(o)) + '</span>' : '<span class="tag">할 일</span>') +
     (x.cat && CATS[x.cat] ? '<span class="tag" style="background:' + CATS[x.cat] + ';color:#fff">' + x.cat + '</span>' : "") +
     (x.rep ? '<span class="tag">🔁 ' + REP_LBL[x.rep] + '</span>' : "") +
-    (o.k === "td" && subInfo(x) ? '<span class="tag prog">' + subInfo(x) + '</span>' : "");
+    (o.k === "td" && subInfo(x) ? '<span class="tag prog">' + subInfo(x) + '</span>' : "") +
+    memoTag(x, o.pid);
   return '<div class="arow ' + (o.done ? "done" : "") + '" style="border-left-color:' + o.col + '" onclick="' + open + '">' + ck +
     '<div class="atx">' + who + (x.star ? '<b class="star">★</b> ' : "") + '<span class="tt">' + fmtText(itemTitle(o)) + '</span><div class="meta">' + tags +
     (o.k === "td" && !o.done && x.due && x.due < todayStr() ? postBtns(o.pid, x.id) : "") + '</div>' + (o.k === "td" ? subsInline(o.pid, x) : "") + '</div></div>';
@@ -1332,6 +1336,7 @@ function doSearch(){
     var st = o.k === "td" ? (x.done ? '<span class="tag">완료 ' + (x.doneAt ? fmtMD(ymd(new Date(x.doneAt))) : "") + '</span>' : (x.due && x.due < todayStr() ? '<span class="tag late">지연</span>' : "")) :
              o.k === "ev" ? '<span class="tag">' + esc(evWhen({ x: x, start: o.start })) + '</span>' + (o.done ? '<span class="tag">완료</span>' : "") + (x.cat ? '<span class="tag" style="background:' + CATS[x.cat] + ';color:#fff">' + x.cat + '</span>' : "") :
              '<span class="tag">메모: ' + esc(memoTitle(x)) + '</span>';
+    if (o.k !== "memo") st += memoTag(x, o.pid);
     h += '<div class="arow srow" style="border-left-color:' + (p ? p.color : "#98a2b3") + '" onclick="openRes(' + i + ')"><span class="sic">' + icon + '</span><div class="atx">' + who + (x.star ? "★ " : "") + hlText(o.text, r.toks) + '<div class="meta">' + st + '</div></div></div>';
   });
   if (lastD) h += '</div>';
