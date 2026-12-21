@@ -244,8 +244,17 @@ table.st tr:nth-child(even) td{background:#f9fafb}
 /* [추가 2026-12-21] 체크리스트 주간(가로형) */
 .tvbar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
 .tvbar h3{margin:0 4px;font-size:16px}
-.tweek{display:grid;grid-template-columns:minmax(0,.6fr) repeat(5,minmax(0,1fr)) minmax(0,.6fr);gap:6px}
-.tweek .wday{min-height:180px}
+.tweek{display:flex;flex-direction:column;gap:5px}
+.tweek .wday{min-height:0;display:flex;gap:10px;align-items:flex-start;padding:6px 8px}
+.tweek .wh2{flex:0 0 118px;font-size:14px;padding:4px 0;flex-wrap:wrap;row-gap:0}
+.tweek .titems{flex:1;min-width:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:5px}
+.tweek .titems .todo{margin-bottom:0}
+.tweek .titems .hint{padding:4px 2px!important}
+.tweek .wh2,.tlow .wh2{cursor:pointer;user-select:none}
+.fdv{display:inline-block;width:14px;color:var(--sub);font-size:11px}
+.fsum{font-size:12px;color:var(--sub);font-weight:600;padding:5px 2px}
+.wday.fold{background:#f2f4f7}
+.tlow .wday.fold .todo{display:none}
 .tweek .todo,.tlow .todo{gap:6px;padding:5px 6px;margin-bottom:4px;font-size:13px;border-radius:6px}
 .tweek .ck,.tlow .ck{width:22px;height:22px;font-size:12px}
 .tweek .tx,.tlow .tx{padding-top:1px;word-break:keep-all;overflow-wrap:anywhere}
@@ -253,7 +262,7 @@ table.st tr:nth-child(even) td{background:#f9fafb}
 .tweek .tag.mt{white-space:normal;overflow:visible}
 .tlow{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
 .tlow .wday{min-height:0}
-@media (max-width:820px){ .tweek{grid-template-columns:1fr}.tweek .wday{min-height:0}.tlow{grid-template-columns:1fr} }
+@media (max-width:820px){ .tweek .wday{flex-direction:column;gap:2px}.tweek .wh2{flex:none}.tweek .titems{grid-template-columns:1fr;width:100%}.tlow{grid-template-columns:1fr} }
 @page land{size:A4 landscape;margin:8mm}
 @media print{
   .hd,.pbar,.tabs,.noprint,.daypanel{display:none!important}
@@ -268,7 +277,8 @@ table.st tr:nth-child(even) td{background:#f9fafb}
   .week,.cal,.tweek{gap:3px}
   .cell{min-height:0!important}
   .tweekwrap{page:land}
-  .tweek{grid-template-columns:repeat(7,minmax(0,1fr))!important}
+  .tweek .titems{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+  .tweek .wday{break-inside:avoid}
   .tweek .todo,.tlow .todo{break-inside:avoid}
   .tlow{grid-template-columns:1fr 1fr!important}
 }
@@ -701,9 +711,10 @@ function convertMemo(){
   people().forEach(function(pp){ var d = P(pp.id);
     live(d.todos).concat(live(d.events)).forEach(function(x){ if (x.memoId === m.id) done[(x.text || x.title || "").trim()] = 1; }); });
   rows.forEach(function(r){ if (done[r.text.trim()]) { r.inc = false; r.dup = true; } });
+  var td0 = todayStr(); rows.forEach(function(r){ if (r.type === "todo" && !r.date && !r.rep) r.date = td0; });   // [추가 2026-12-21] 날짜 안 적은 체크 항목 = 오늘 (정리 창에서 바꿀 수 있음)
   CONV = { memoId: m.id, pid: cur.pid, rows: rows };
   var popt = function(sel){ return people().map(function(p){ return '<option value="' + p.id + '"' + (p.id === sel ? " selected" : "") + '>' + esc(p.name) + '</option>'; }).join(""); };
-  var h = '<h3>📋 메모 정리 – 체크리스트·일정 만들기</h3><div class="hint" style="margin-bottom:8px">회색 줄 = 이미 정리된 항목(중복 방지로 해제). 자동으로 분류했습니다. 체크 해제하면 제외, 종류·날짜·담당을 고친 뒤 [적용]을 누르세요.</div>' +
+  var h = '<h3>📋 메모 정리 – 체크리스트·일정 만들기</h3><div class="hint" style="margin-bottom:8px">회색 줄 = 이미 정리된 항목(중복 방지로 해제). 자동으로 분류했습니다. 날짜를 안 적은 체크 항목은 오늘 날짜로 넣었습니다. 체크 해제하면 제외, 종류·날짜·담당을 고친 뒤 [적용]을 누르세요.</div>' +
     '<div class="cv hdr"><span></span><span>내용</span><span>종류</span><span>날짜</span><span>시간</span><span>담당</span></div>';
   rows.forEach(function(r, i){
     h += '<div class="cv ' + (r.inc ? "" : "off") + '" id="cv' + i + '"><input type="checkbox" ' + (r.inc ? "checked" : "") + ' onchange="this.parentNode.classList.toggle(\'off\',!this.checked)">' +
@@ -772,7 +783,8 @@ function renderTodo(pids, showWho){
       memoTag(x, o.pid) +
       (x.note ? '<span class="tag">💬</span>' : "") + '</div>' + subsInline(o.pid, x) + '</div></div>';
   };
-  var sec = function(title, arr, cls){ return arr.length ? '<div class="grp"><h4 class="' + (cls || "") + '">' + title + ' (' + arr.length + ')</h4>' + arr.map(item).join("") + '</div>' : ""; };
+  var sec = function(title, arr, cls){ if (!arr.length) return ""; var k = "_l" + title, fo = !!TWF[k];   // [추가 2026-12-21] 목록도 제목 누르면 접기
+    return '<div class="grp"><h4 class="' + (cls || "") + '" style="cursor:pointer;user-select:none" onclick="twFold(\'' + k.replace(/'/g, "") + '\')"><span class="fdv">' + (fo ? "▶" : "▼") + '</span>' + title + ' (' + arr.length + ')' + (fo ? ' <span class="fsum">접힘</span>' : "") + '</h4>' + (fo ? "" : arr.map(item).join("")) + '</div>'; };
   var h = '';
   var vbtn = '<div class="seg noprint"><button class="' + (cur.todoView !== "week" ? "on" : "") + '" onclick="cur.todoView=\'list\';render(true)">목록</button><button class="' + (cur.todoView === "week" ? "on" : "") + '" onclick="cur.todoView=\'week\';render(true)">주간(가로)</button></div>';
   if (cur.todoView === "week") { renderTodoWeek(all, item, vbtn, showWho); return; }
@@ -785,6 +797,9 @@ function renderTodo(pids, showWho){
   $("#tabBody").innerHTML = h;
 }
 // [추가 2026-12-21] 체크리스트 주간(가로형) — 일~토 칸에 마감일별 할 일 · 아래에 지난 미완료·날짜 없음 · 인쇄는 A4 가로
+// [추가 2026-12-21] 날짜 줄 누르면 접기·펼치기 (이 기기에 기억)
+var TWF = (function(){ try { return JSON.parse(localStorage.getItem("twFold") || "{}") || {}; } catch (e) { return {}; } })();
+function twFold(k){ if (TWF[k]) delete TWF[k]; else TWF[k] = 1; try { localStorage.setItem("twFold", JSON.stringify(TWF)); } catch (e) {} render(true); }
 function todoWkMove(n){ var t = todayStr(); if (!cur.twk) cur.twk = weekStart(t); cur.twk = n ? ymd(addD(sd(cur.twk), 7 * n)) : weekStart(t); render(true); }
 function renderTodoWeek(all, item, vbtn, showWho){
   var t = todayStr(); if (!cur.twk) cur.twk = weekStart(t);
@@ -793,6 +808,9 @@ function renderTodoWeek(all, item, vbtn, showWho){
     if (x.due && x.due >= from && x.due <= to) (by[x.due] = by[x.due] || []).push(o);
     else if (!x.done && x.due && x.due < from) late.push(o);
     else if (!x.done && !x.due) none.push(o); });
+  var lowBox = function(k, title, arr){ var fo = !!TWF["_" + k] && arr.length > 0;
+    return '<div class="wday' + (fo ? " fold" : "") + '"><div class="wh2" onclick="twFold(\'_' + k + '\')" title="눌러서 ' + (fo ? "펼치기" : "접기") + '"><span class="fdv">' + (arr.length ? (fo ? "▶" : "▼") : "") + '</span>' + title + ' (' + arr.length + ')</div>' +
+      (fo ? '<div class="fsum">접힘 (제목을 누르면 펼침)</div>' : (arr.length ? arr.map(item).join("") : '<div class="hint" style="padding:6px">없음</div>')) + '</div>'; };
   var ord = function(a, b){ return (a.x.done ? 1 : 0) - (b.x.done ? 1 : 0) || (b.x.star ? 1 : 0) - (a.x.star ? 1 : 0) || (a.x.createdAt || 0) - (b.x.createdAt || 0); };
   late.sort(function(a, b){ return (a.x.due || "").localeCompare(b.x.due || ""); }); none.sort(ord);
   var n = 0; Object.keys(by).forEach(function(d){ n += by[d].filter(function(o){ return !o.x.done; }).length; });
@@ -802,12 +820,12 @@ function renderTodoWeek(all, item, vbtn, showWho){
   h += '<div class="tweek">';
   for (var i = 0; i < 7; i++) {
     var d = ymd(addD(sd(from), i)), hn = holName(d), its = (by[d] || []).sort(ord);
-    h += '<div class="wday ' + (d === t ? "tod" : "") + '"><div class="wh2 ' + (i === 0 || hn ? "red" : i === 6 ? "blue" : "") + '">' + fmtMD(d) + (hn ? ' <small>' + hn + '</small>' : "") + '</div>' +
-      (its.length ? its.map(item).join("") : '<div class="hint" style="padding:6px">-</div>') + '</div>';
+    var fo = !!TWF[d] && its.length > 0, left = its.filter(function(o){ return !o.x.done; }).length;
+    h += '<div class="wday ' + (d === t ? "tod" : "") + (fo ? " fold" : "") + '"><div class="wh2 ' + (i === 0 || hn ? "red" : i === 6 ? "blue" : "") + '" onclick="twFold(\'' + d + '\')" title="눌러서 ' + (fo ? "펼치기" : "접기") + '">' + (its.length ? '<span class="fdv">' + (fo ? "▶" : "▼") + '</span>' : '<span class="fdv"></span>') + fmtMD(d) + (hn ? ' <small>' + hn + '</small>' : "") + '</div>' +
+      '<div class="titems">' + (fo ? '<div class="fsum">접힘 · 남은 ' + left + '건 / 전체 ' + its.length + '건 (날짜를 누르면 펼침)</div>' : (its.length ? its.map(item).join("") : '<div class="hint" style="padding:6px">-</div>')) + '</div></div>';
   }
   h += '</div><div class="tlow">' +
-    '<div class="wday"><div class="wh2" style="color:var(--red)">⚠ 이 주 전 미완료 (' + late.length + ')</div>' + (late.length ? late.map(item).join("") : '<div class="hint" style="padding:6px">없음</div>') + '</div>' +
-    '<div class="wday"><div class="wh2">날짜 없음 (' + none.length + ')</div>' + (none.length ? none.map(item).join("") : '<div class="hint" style="padding:6px">없음</div>') + '</div></div></div>';
+    lowBox("late", '<span style="color:var(--red)">⚠ 이 주 전 미완료</span>', late) + lowBox("none", "날짜 없음", none) + '</div></div>';
   $("#tabBody").innerHTML = h;
 }
 function quickTodo(){
