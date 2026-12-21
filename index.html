@@ -140,6 +140,18 @@ mark{background:#fef08a;padding:0 1px;border-radius:2px}
 #fab{display:none;position:fixed;right:16px;bottom:20px;width:56px;height:56px;border-radius:50%;border:none;background:var(--pri);color:#fff;font-size:30px;line-height:1;box-shadow:0 4px 14px rgba(16,24,40,.3);z-index:40;cursor:pointer}
 .fabbtns{display:flex;gap:6px}.fabbtns .btn{flex:1;min-height:48px;font-size:16px}
 @media (min-width:821px){ #fab{display:none!important} }
+/* [수정 2026-12-21] PC: 화면 폭을 넓게 · 주간 일정 한 줄(말줄임, 마우스 올리면 전체) · 토·일 칸 좁게 · 월간 높이 = 화면 높이 */
+@media (min-width:821px){
+  main{max-width:1880px;padding:12px 20px}
+  .week{grid-template-columns:minmax(0,.55fr) repeat(5,minmax(0,1fr)) minmax(0,.55fr)}
+  .wday{min-height:max(160px,calc(100vh - 250px))}
+  .wday .atx{word-break:normal}
+  .wday .tt{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .wday .meta{flex-wrap:nowrap;overflow:hidden;margin-top:2px}
+  .wday .meta .tag{flex:none}.wday .meta .tag.mt{flex:0 1 auto;min-width:0}
+  .cal{grid-template-columns:minmax(0,.55fr) repeat(5,minmax(0,1fr)) minmax(0,.55fr)}
+  .cell{min-height:max(96px,calc((100vh - 255px) / 6))}
+}
 @media (max-width:600px){
   body{font-size:15px}
   .hd{padding:6px 8px;gap:6px}
@@ -954,7 +966,7 @@ function rowHtml(o, showWho, dateLbl){
     (x.rep ? '<span class="tag">🔁 ' + REP_LBL[x.rep] + '</span>' : "") +
     (o.k === "td" && subInfo(x) ? '<span class="tag prog">' + subInfo(x) + '</span>' : "") +
     memoTag(x, o.pid);
-  return '<div class="arow ' + (o.done ? "done" : "") + '" style="border-left-color:' + o.col + '" onclick="' + open + '">' + ck +
+  return '<div class="arow ' + (o.done ? "done" : "") + '" style="border-left-color:' + o.col + '" title="' + esc(itemTitle(o) || "") + '" onclick="' + open + '">' + ck +
     '<div class="atx">' + who + (x.star ? '<b class="star">★</b> ' : "") + '<span class="tt">' + fmtText(itemTitle(o)) + '</span><div class="meta">' + tags +
     (o.k === "td" && !o.done && x.due && x.due < todayStr() ? postBtns(o.pid, x.id) : "") + '</div>' + (o.k === "td" ? subsInline(o.pid, x) : "") + '</div></div>';
 }
