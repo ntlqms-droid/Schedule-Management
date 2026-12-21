@@ -241,12 +241,36 @@ table.st tr:nth-child(even) td{background:#f9fafb}
   .wday{min-height:0}
   .cv.hdr{display:none}
 }
+/* [추가 2026-12-21] 체크리스트 주간(가로형) */
+.tvbar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.tvbar h3{margin:0 4px;font-size:16px}
+.tweek{display:grid;grid-template-columns:minmax(0,.6fr) repeat(5,minmax(0,1fr)) minmax(0,.6fr);gap:6px}
+.tweek .wday{min-height:180px}
+.tweek .todo,.tlow .todo{gap:6px;padding:5px 6px;margin-bottom:4px;font-size:13px;border-radius:6px}
+.tweek .ck,.tlow .ck{width:22px;height:22px;font-size:12px}
+.tweek .tx,.tlow .tx{padding-top:1px;word-break:keep-all;overflow-wrap:anywhere}
+.tweek .meta,.tlow .meta{gap:4px;margin-top:2px}.tweek .meta .tag,.tlow .meta .tag{font-size:11px}
+.tweek .tag.mt{white-space:normal;overflow:visible}
+.tlow{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.tlow .wday{min-height:0}
+@media (max-width:820px){ .tweek{grid-template-columns:1fr}.tweek .wday{min-height:0}.tlow{grid-template-columns:1fr} }
+@page land{size:A4 landscape;margin:8mm}
 @media print{
   .hd,.pbar,.tabs,.noprint,.daypanel{display:none!important}
   body{background:#fff}
-  main{padding:0}
+  main{padding:0;max-width:none}
   .cell{min-height:105px}
   .cal .wh{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  /* [수정 2026-12-21] 인쇄는 글씨를 …로 자르지 않고 줄바꿈해서 전부 표시 */
+  .wday .tt,.wday .meta,.wday .meta .tag,.tag.mt,.chip,.mitem b,.dn .hn,.tx{white-space:normal!important;overflow:visible!important;text-overflow:clip!important}
+  .wday .meta{flex-wrap:wrap!important}
+  .wday{min-height:0!important;break-inside:avoid}
+  .week,.cal,.tweek{gap:3px}
+  .cell{min-height:0!important}
+  .tweekwrap{page:land}
+  .tweek{grid-template-columns:repeat(7,minmax(0,1fr))!important}
+  .tweek .todo,.tlow .todo{break-inside:avoid}
+  .tlow{grid-template-columns:1fr 1fr!important}
 }
 </style>
 </head>
@@ -749,12 +773,41 @@ function renderTodo(pids, showWho){
       (x.note ? '<span class="tag">💬</span>' : "") + '</div>' + subsInline(o.pid, x) + '</div></div>';
   };
   var sec = function(title, arr, cls){ return arr.length ? '<div class="grp"><h4 class="' + (cls || "") + '">' + title + ' (' + arr.length + ')</h4>' + arr.map(item).join("") + '</div>' : ""; };
-  var doneShow = cur.showDone ? g.done.slice(0, 200) : [];
   var h = '';
+  var vbtn = '<div class="seg noprint"><button class="' + (cur.todoView !== "week" ? "on" : "") + '" onclick="cur.todoView=\'list\';render(true)">목록</button><button class="' + (cur.todoView === "week" ? "on" : "") + '" onclick="cur.todoView=\'week\';render(true)">주간(가로)</button></div>';
+  if (cur.todoView === "week") { renderTodoWeek(all, item, vbtn, showWho); return; }
+  h += '<div class="tvbar noprint">' + vbtn + '<span style="flex:1"></span><button class="btn sm" onclick="window.print()">🖨 인쇄</button></div>';
+  var doneShow = cur.showDone ? g.done.slice(0, 200) : [];
   if (!showWho) h += '<div class="qadd"><input type="text" id="qTodo" placeholder="할 일 입력 후 Enter  (예: 성적서 제출 금요일 / 매주 월요일 주간보고 작성)" onkeydown="if(event.key===\'Enter\'&&!event.isComposing){event.preventDefault();quickTodo();}"><button class="btn pri" onclick="quickTodo()">추가</button></div>';
   h += sec("⚠ 지연", g.late, "late") + sec("오늘", g.today) + sec("예정", g.up) + sec("날짜 없음", g.none);
   if (!g.late.length && !g.today.length && !g.up.length && !g.none.length) h += '<div class="card empty">남은 할 일이 없습니다 👍</div>';
   if (g.done.length) h += '<div class="grp"><h4><button class="btn sm" onclick="cur.showDone=!cur.showDone;render(true)">' + (cur.showDone ? "▲ 완료 숨기기" : "▼ 완료 보기") + ' (' + g.done.length + ')</button></h4>' + doneShow.map(item).join("") + '</div>';
+  $("#tabBody").innerHTML = h;
+}
+// [추가 2026-12-21] 체크리스트 주간(가로형) — 일~토 칸에 마감일별 할 일 · 아래에 지난 미완료·날짜 없음 · 인쇄는 A4 가로
+function todoWkMove(n){ var t = todayStr(); if (!cur.twk) cur.twk = weekStart(t); cur.twk = n ? ymd(addD(sd(cur.twk), 7 * n)) : weekStart(t); render(true); }
+function renderTodoWeek(all, item, vbtn, showWho){
+  var t = todayStr(); if (!cur.twk) cur.twk = weekStart(t);
+  var from = cur.twk, to = ymd(addD(sd(from), 6)), by = {}, late = [], none = [];
+  all.forEach(function(o){ var x = o.x;
+    if (x.due && x.due >= from && x.due <= to) (by[x.due] = by[x.due] || []).push(o);
+    else if (!x.done && x.due && x.due < from) late.push(o);
+    else if (!x.done && !x.due) none.push(o); });
+  var ord = function(a, b){ return (a.x.done ? 1 : 0) - (b.x.done ? 1 : 0) || (b.x.star ? 1 : 0) - (a.x.star ? 1 : 0) || (a.x.createdAt || 0) - (b.x.createdAt || 0); };
+  late.sort(function(a, b){ return (a.x.due || "").localeCompare(b.x.due || ""); }); none.sort(ord);
+  var n = 0; Object.keys(by).forEach(function(d){ n += by[d].filter(function(o){ return !o.x.done; }).length; });
+  var h = '<div class="tweekwrap"><div class="tvbar">' + vbtn + '<button class="btn noprint" onclick="todoWkMove(-1)">◀</button><h3>✅ 체크리스트 주간 ' + fmtMD(from) + ' ~ ' + fmtMD(to) + '</h3><button class="btn noprint" onclick="todoWkMove(1)">▶</button><button class="btn noprint" onclick="todoWkMove(0)">이번 주</button>' +
+    '<span class="hint">남은 ' + n + '건</span><span style="flex:1"></span><button class="btn noprint" onclick="window.print()">🖨 인쇄</button></div>';
+  if (!showWho) h += '<div class="qadd noprint"><input type="text" id="qTodo" placeholder="할 일 입력 후 Enter  (예: 성적서 제출 금요일)" onkeydown="if(event.key===\'Enter\'&&!event.isComposing){event.preventDefault();quickTodo();}"><button class="btn pri" onclick="quickTodo()">추가</button></div>';
+  h += '<div class="tweek">';
+  for (var i = 0; i < 7; i++) {
+    var d = ymd(addD(sd(from), i)), hn = holName(d), its = (by[d] || []).sort(ord);
+    h += '<div class="wday ' + (d === t ? "tod" : "") + '"><div class="wh2 ' + (i === 0 || hn ? "red" : i === 6 ? "blue" : "") + '">' + fmtMD(d) + (hn ? ' <small>' + hn + '</small>' : "") + '</div>' +
+      (its.length ? its.map(item).join("") : '<div class="hint" style="padding:6px">-</div>') + '</div>';
+  }
+  h += '</div><div class="tlow">' +
+    '<div class="wday"><div class="wh2" style="color:var(--red)">⚠ 이 주 전 미완료 (' + late.length + ')</div>' + (late.length ? late.map(item).join("") : '<div class="hint" style="padding:6px">없음</div>') + '</div>' +
+    '<div class="wday"><div class="wh2">날짜 없음 (' + none.length + ')</div>' + (none.length ? none.map(item).join("") : '<div class="hint" style="padding:6px">없음</div>') + '</div></div></div>';
   $("#tabBody").innerHTML = h;
 }
 function quickTodo(){
