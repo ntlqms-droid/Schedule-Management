@@ -280,7 +280,8 @@ table.st tr:nth-child(even) td{background:#f9fafb}
   .wday{min-height:0!important;break-inside:avoid}
   .week,.cal,.tweek{gap:3px}
   .cell{min-height:0!important}
-  .tweekwrap,.sweek{page:land}
+  /* [수정 2026-12-21] 가로 용지는 main 전체에 (주간 영역에만 주면 그 앞에서 페이지가 나뉘어 첫 장이 빈 종이로 나옴) */
+  main:has(.tweekwrap),main:has(.sweek){page:land}
   .tweek .titems{grid-template-columns:repeat(3,minmax(0,1fr))!important}
   .tweek .wday{break-inside:avoid}
   .tweek .todo,.tlow .todo{break-inside:avoid}
@@ -704,17 +705,34 @@ function delMemo(){
 
 /* ---- 메모 → 체크/일정 정리 ---- */
 var CONV = null;
+// [추가 2026-12-21] 제목 줄 + 그 아래 '-'·'*' 줄 → 체크 항목 앞에 제목을 붙임
+//   예) "AL3003 관련" / "* 미할당 제품이 분출" → "AL3003 관련 미할당 제품이 분출" (제목 줄 자체는 항목에서 뺌)
+//   ■·[ ] 로 시작하는 구분 줄을 만나면 제목은 끊김 · 빈 줄은 이어짐
+function memoRowsWithHead(text, pid){
+  var out = [], head = "", headRow = null, kids = 0;
+  var endHead = function(){ if (headRow && kids > 0) { var i = out.indexOf(headRow); if (i >= 0) out.splice(i, 1); } headRow = null; kids = 0; };
+  String(text || "").split("\n").forEach(function(l){
+    var raw = String(l || "").trim(); if (!raw) return;
+    var r = classifyLine(l, pid), mark = MARK_RE.test(raw);
+    if (!r) { endHead(); head = ""; return; }                      // ■ 내용 · [회의] 같은 구분 줄
+    if (!mark) { endHead(); head = String(r.text || raw).replace(/[:：]\s*$/, "").trim(); headRow = r; out.push(r); return; }   // 제목 후보
+    if (head) { r.base = r.text; r.head = head; r.text = head + " " + r.text; kids++; }
+    out.push(r);
+  });
+  endHead();
+  return out;
+}
 function convertMemo(){
   if (!guard(cur.pid)) return;
   var ta = $("#memoTa"), m = curMemo(); if (!ta || !m) return;
   var text = ta.value, s = ta.selectionStart, e = ta.selectionEnd, seg = text;
   if (e > s) { var st = text.lastIndexOf("\n", s - 1) + 1, en = text.indexOf("\n", e - 1); if (en < 0) en = text.length; seg = text.slice(st, en); }
-  var rows = seg.split("\n").map(function(l){ return classifyLine(l, cur.pid); }).filter(Boolean);
+  var rows = memoRowsWithHead(seg, cur.pid);
   if (!rows.length) { toast("정리할 줄이 없습니다"); return; }
   var done = {};
   people().forEach(function(pp){ var d = P(pp.id);
     live(d.todos).concat(live(d.events)).forEach(function(x){ if (x.memoId === m.id) done[(x.text || x.title || "").trim()] = 1; }); });
-  rows.forEach(function(r){ if (done[r.text.trim()]) { r.inc = false; r.dup = true; } });
+  rows.forEach(function(r){ if (done[r.text.trim()] || (r.base && done[r.base.trim()])) { r.inc = false; r.dup = true; } });
   var td0 = todayStr(); rows.forEach(function(r){ if (r.type === "todo" && !r.date && !r.rep) r.date = td0; });   // [추가 2026-12-21] 날짜 안 적은 체크 항목 = 오늘 (정리 창에서 바꿀 수 있음)
   CONV = { memoId: m.id, pid: cur.pid, rows: rows };
   var popt = function(sel){ return people().map(function(p){ return '<option value="' + p.id + '"' + (p.id === sel ? " selected" : "") + '>' + esc(p.name) + '</option>'; }).join(""); };
