@@ -255,6 +255,10 @@ table.st tr:nth-child(even) td{background:#f9fafb}
 .fsum{font-size:12px;color:var(--sub);font-weight:600;padding:5px 2px}
 .wday.fold{background:#f2f4f7}
 .tlow .wday.fold .todo{display:none}
+.sweek .wh2 .plus{margin-left:6px;padding:0 6px;border-radius:5px;border:1px solid var(--bd);background:#fff;cursor:pointer}
+.sweek .arow{margin-bottom:0}
+.sweek .wday .tt{white-space:normal;overflow:visible;text-overflow:clip}
+.sweek .wday .meta{flex-wrap:wrap}
 .tweek .todo,.tlow .todo{gap:6px;padding:5px 6px;margin-bottom:4px;font-size:13px;border-radius:6px}
 .tweek .ck,.tlow .ck{width:22px;height:22px;font-size:12px}
 .tweek .tx,.tlow .tx{padding-top:1px;word-break:keep-all;overflow-wrap:anywhere}
@@ -276,7 +280,7 @@ table.st tr:nth-child(even) td{background:#f9fafb}
   .wday{min-height:0!important;break-inside:avoid}
   .week,.cal,.tweek{gap:3px}
   .cell{min-height:0!important}
-  .tweekwrap{page:land}
+  .tweekwrap,.sweek{page:land}
   .tweek .titems{grid-template-columns:repeat(3,minmax(0,1fr))!important}
   .tweek .wday{break-inside:avoid}
   .tweek .todo,.tlow .todo{break-inside:avoid}
@@ -1127,11 +1131,12 @@ function agAllDone(){
 function renderWeek(pids, all){
   var t = todayStr(); if (!cur.wk) cur.wk = weekStart(t);
   var from = cur.wk, to = ymd(addD(sd(from), 6)), map = occMap(pids, from, to);
-  var h = schedHead(fmtMD(from) + " ~ " + fmtMD(to), true) + '<div class="week">';
+  // [수정 2026-12-21] 체크리스트 주간처럼 날짜별 한 줄(위→아래) · 날짜 누르면 접기 · ＋ = 그날 일정 확인·추가
+  var h = schedHead(fmtMD(from) + " ~ " + fmtMD(to), true) + '<div class="tweek sweek">';
   for (var i = 0; i < 7; i++) {
-    var d = ymd(addD(sd(from), i)), hn = holName(d), its = map[d] || [];
-    h += '<div class="wday ' + (d === t ? "tod" : "") + (d === cur.calSel ? " sel" : "") + '"><div class="wh2 ' + (i === 0 || hn ? "red" : i === 6 ? "blue" : "") + '" onclick="selDay(\'' + d + '\')">' + fmtMD(d) + (hn ? ' <small>' + hn + '</small>' : "") + '<span class="plus noprint">＋</span></div>' +
-      (its.length ? its.map(function(o){ return rowHtml(o, all, o.cont ? "계속" : ""); }).join("") : '<div class="hint" style="padding:6px">-</div>') + '</div>';
+    var d = ymd(addD(sd(from), i)), hn = holName(d), its = map[d] || [], fk = "s" + d, fo = !!TWF[fk] && its.length > 0;
+    h += '<div class="wday ' + (d === t ? "tod" : "") + (d === cur.calSel ? " sel" : "") + (fo ? " fold" : "") + '"><div class="wh2 ' + (i === 0 || hn ? "red" : i === 6 ? "blue" : "") + '" onclick="twFold(\'' + fk + '\')" title="눌러서 ' + (fo ? "펼치기" : "접기") + '"><span class="fdv">' + (its.length ? (fo ? "▶" : "▼") : "") + '</span>' + fmtMD(d) + (hn ? ' <small>' + hn + '</small>' : "") + '<span class="plus noprint" title="그날 일정 확인·추가" onclick="event.stopPropagation();selDay(\'' + d + '\')">＋</span></div>' +
+      '<div class="titems">' + (fo ? '<div class="fsum">접힘 · ' + its.length + '건 (날짜를 누르면 펼침)</div>' : (its.length ? its.map(function(o){ return rowHtml(o, all, o.cont ? "계속" : ""); }).join("") : '<div class="hint" style="padding:6px">-</div>')) + '</div></div>';
   }
   h += '</div>' + dayPanelHtml(pids, all);
   $("#tabBody").innerHTML = h;
