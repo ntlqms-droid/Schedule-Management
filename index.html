@@ -708,12 +708,37 @@ var CONV = null;
 // [추가 2026-12-21] 제목 줄 + 그 아래 '-'·'*' 줄 → 체크 항목 앞에 제목을 붙임
 //   예) "AL3003 관련" / "* 미할당 제품이 분출" → "AL3003 관련 미할당 제품이 분출" (제목 줄 자체는 항목에서 뺌)
 //   ■·[ ] 로 시작하는 구분 줄을 만나면 제목은 끊김 · 빈 줄은 이어짐
-function memoRowsWithHead(text, pid){
-  var out = [], head = "", headRow = null, kids = 0;
+// [추가 2026-12-23] '*'로 시작하는 소제목 구분 — 예) "*긴급 대응" 아래 줄들, "*고객부적합 접수" 아래 줄들
+//   소제목 = '*' 줄 + 날짜·@이름 없음 + 바로 다음 줄이 '*'가 아닌 내용. (제목 줄 바로 아래 '* 항목'은 지금처럼 항목)
+//   줄마다 { sec: 속한 소제목, hd: 소제목 줄인지 } 를 돌려줌
+function memoSecs(text){
+  var L = String(text || "").split("\n").map(function(l){ return l.trim(); }), sec = "", plain = false;
+  return L.map(function(raw, i){
+    if (!raw) { plain = false; return { sec: sec, hd: false }; }
+    if (/^[■◆●▶\[【]/.test(raw) && !/^\[\s?\]/.test(raw)) { sec = ""; plain = false; return { sec: "", hd: false }; }
+    var nx = L[i + 1] || "", t = raw.replace(/^\*+\s*/, "").replace(/\*+$/, "").replace(/[:：]\s*$/, "").trim();
+    if (/^\*/.test(raw) && t && nx && !/^[*■◆●▶\[【]/.test(nx) && (sec || !plain) && !/@/.test(t)) {
+      var w = parseWhen(t); if (!w.date && !w.time && !w.rep) { sec = t; plain = false; return { sec: sec, hd: true }; } }
+    if (!MARK_RE.test(raw)) plain = true;
+    return { sec: sec, hd: false };
+  });
+}
+var SEC_C = {};
+// 이미 만든 체크·일정도 메모에서 같은 줄을 찾아 소제목 표시 (못 찾으면 메모 첫 줄)
+function memoSecOf(m, x){
+  if (x.sec) return x.sec;
+  var c = SEC_C[m.id]; if (!c || c.text !== m.text) { c = SEC_C[m.id] = { text: m.text, map: {} }; var S = memoSecs(m.text);
+    String(m.text || "").split("\n").forEach(function(l, i){ if (!S[i].sec || S[i].hd) return; var r = classifyLine(l, ""); if (r && !c.map["_" + r.text.trim()]) c.map["_" + r.text.trim()] = S[i].sec; }); }
+  return c.map["_" + String(x.text || x.title || "").trim()] || "";
+}
+function memoRowsWithHead(text, pid, secs){
+  var out = [], head = "", headRow = null, kids = 0; secs = secs || memoSecs(text);
   var endHead = function(){ if (headRow && kids > 0) { var i = out.indexOf(headRow); if (i >= 0) out.splice(i, 1); } headRow = null; kids = 0; };
-  String(text || "").split("\n").forEach(function(l){
+  String(text || "").split("\n").forEach(function(l, li){
     var raw = String(l || "").trim(); if (!raw) return;
-    var r = classifyLine(l, pid), mark = MARK_RE.test(raw);
+    var r = classifyLine(l, pid), mark = MARK_RE.test(raw), sc = secs[li] || {};
+    if (r) r.sec = sc.sec || "";
+    if (r && sc.hd) { endHead(); head = ""; r.inc = false; r.hd = true; out.push(r); return; }   // '*' 소제목 줄 — 항목에서 빼 둠 (필요하면 체크)
     if (!r) { endHead(); head = ""; return; }                      // ■ 내용 · [회의] 같은 구분 줄
     if (!mark) { endHead(); head = String(r.text || raw).replace(/[:：]\s*$/, "").trim(); headRow = r; out.push(r); return; }   // 제목 후보
     if (head) { r.base = r.text; r.head = head; r.text = head + " " + r.text; kids++; }
@@ -727,13 +752,14 @@ function convertMemo(){
   var ta = $("#memoTa"), m = curMemo(); if (!ta || !m) return;
   var text = ta.value, s = ta.selectionStart, e = ta.selectionEnd, seg = text;
   if (e > s) { var st = text.lastIndexOf("\n", s - 1) + 1, en = text.indexOf("\n", e - 1); if (en < 0) en = text.length; seg = text.slice(st, en); }
-  var rows = memoRowsWithHead(seg, cur.pid);
+  var l0 = e > s ? text.slice(0, st).split("\n").length - 1 : 0;   // 일부만 골라도 소제목은 메모 전체 기준
+  var rows = memoRowsWithHead(seg, cur.pid, memoSecs(text).slice(l0));
   if (!rows.length) { toast("정리할 줄이 없습니다"); return; }
   var done = {};
   people().forEach(function(pp){ var d = P(pp.id);
     live(d.todos).concat(live(d.events)).forEach(function(x){ if (x.memoId === m.id) done[(x.text || x.title || "").trim()] = 1; }); });
   rows.forEach(function(r){ if (done[r.text.trim()] || (r.base && done[r.base.trim()])) { r.inc = false; r.dup = true; } });
-  var td0 = todayStr(); rows.forEach(function(r){ if (r.type === "todo" && !r.date && !r.rep) r.date = td0; });   // [추가 2026-12-21] 날짜 안 적은 체크 항목 = 오늘 (정리 창에서 바꿀 수 있음)
+  var td0 = todayStr(); rows.forEach(function(r){ if (r.type === "todo" && !r.date && !r.rep && !r.hd) r.date = td0; });   // [추가 2026-12-21] 날짜 안 적은 체크 항목 = 오늘 (정리 창에서 바꿀 수 있음)
   CONV = { memoId: m.id, pid: cur.pid, rows: rows };
   var popt = function(sel){ return people().map(function(p){ return '<option value="' + p.id + '"' + (p.id === sel ? " selected" : "") + '>' + esc(p.name) + '</option>'; }).join(""); };
   var h = '<h3>📋 메모 정리 – 체크리스트·일정 만들기</h3><div class="hint" style="margin-bottom:8px">회색 줄 = 이미 정리된 항목(중복 방지로 해제). 자동으로 분류했습니다. 날짜를 안 적은 체크 항목은 오늘 날짜로 넣었습니다. 체크 해제하면 제외, 종류·날짜·담당을 고친 뒤 [적용]을 누르세요.</div>' +
@@ -743,7 +769,7 @@ function convertMemo(){
       '<input type="text" class="t" value="' + esc(r.text) + '" title="' + esc(r.src) + '"' + (r.dup ? ' placeholder="" style="background:#f2f4f7" ' : "") + '>' +
       '<select><option value="todo"' + (r.type === "todo" ? " selected" : "") + '>✅ 체크</option><option value="event"' + (r.type === "event" ? " selected" : "") + '>📅 일정</option><option value="both">둘 다</option></select>' +
       '<input type="date" value="' + r.date + '"><input type="time" value="' + r.time + '"><select>' + popt(r.pid) + '</select>' +
-      (r.end || r.rep || r.cat || r.star ? '<div class="cvx">' + (r.star ? "★중요 " : "") + (r.end ? "기간 ~" + fmtMD(r.end) + " " : "") + (r.rep ? "🔁 " + REP_LBL[r.rep] + " " : "") + (r.cat ? "[" + r.cat + "]" : "") + '</div>' : "") + '</div>';
+      (r.end || r.rep || r.cat || r.star || r.sec ? '<div class="cvx">' + (r.hd ? "소제목 줄 — 항목에서 제외 " : (r.sec ? "📝 " + esc(r.sec) + " " : "")) + (r.star ? "★중요 " : "") + (r.end ? "기간 ~" + fmtMD(r.end) + " " : "") + (r.rep ? "🔁 " + REP_LBL[r.rep] + " " : "") + (r.cat ? "[" + r.cat + "]" : "") + '</div>' : "") + '</div>';
   });
   h += '<div class="foot"><button class="btn" onclick="closeModal()">취소</button><button class="btn pri" onclick="applyConvert()">적용</button></div>';
   openModal(h, true);
@@ -760,8 +786,8 @@ function applyConvert(){
     var type = f[2].value, date = f[3].value, time = f[4].value, pid = f[5].value;
     var from = pid !== CONV.pid && me ? me.name : "";
     var ed = date || todayStr(), en = r.end && r.end > ed ? r.end : "";
-    if (type === "todo" || type === "both") { P(pid).todos.push(touch({ id: uid(), text: text, due: date || (r.rep ? ed : ""), rep: r.rep || "", star: !!r.star, done: false, memoId: CONV.memoId, memoPid: CONV.pid, from: from, createdAt: now() })); nT++; }
-    if (type === "event" || type === "both") { P(pid).events.push(touch({ id: uid(), title: text, date: ed, end: en, time: time, rep: r.rep || "", cat: catOf(text), star: !!r.star, memoId: CONV.memoId, memoPid: CONV.pid, from: from, createdAt: now() })); nE++; }
+    if (type === "todo" || type === "both") { P(pid).todos.push(touch({ id: uid(), text: text, due: date || (r.rep ? ed : ""), rep: r.rep || "", star: !!r.star, done: false, memoId: CONV.memoId, sec: r.hd ? "" : (r.sec || ""), memoPid: CONV.pid, from: from, createdAt: now() })); nT++; }
+    if (type === "event" || type === "both") { P(pid).events.push(touch({ id: uid(), title: text, date: ed, end: en, time: time, rep: r.rep || "", cat: catOf(text), star: !!r.star, memoId: CONV.memoId, sec: r.hd ? "" : (r.sec || ""), memoPid: CONV.pid, from: from, createdAt: now() })); nE++; }
     touched[pid] = 1; if (from) { var o = person(pid); if (o) others[o.name] = 1; }
   });
   var m = live(P(CONV.pid).memos).filter(function(x){ return x.id === CONV.memoId; })[0];
@@ -864,7 +890,7 @@ function quickTodo(){
   toast(from ? tg.name + "에게 추가했습니다" : "추가했습니다" + (r.date ? " (" + fmtMD(r.date) + (r.rep ? " · " + REP_LBL[r.rep] : "") + ")" : ""));
 }
 /* 체크·일정에 출처 메모의 주제(첫 줄) 표시 — 누르면 그 메모로 이동 */
-function memoTag(x, pid){ if (!x || !x.memoId) return ""; var mp = x.memoPid || pid || "", m = null; try { m = getItem(mp, "memos", x.memoId); } catch (e) {} if (!m) return '<span class="tag">📝 메모</span>'; return '<span class="tag mt" title="출처 메모 열기: ' + esc(memoTitle(m)) + '" onclick="event.stopPropagation();goMemo(\'' + mp + '\',\'' + x.memoId + '\')">📝 ' + esc(memoTitle(m)) + '</span>'; }
+function memoTag(x, pid){ if (!x || !x.memoId) return ""; var mp = x.memoPid || pid || "", m = null; try { m = getItem(mp, "memos", x.memoId); } catch (e) {} if (!m) return '<span class="tag">📝 메모</span>'; return '<span class="tag mt" title="출처 메모 열기: ' + esc(memoTitle(m)) + '" onclick="event.stopPropagation();goMemo(\'' + mp + '\',\'' + x.memoId + '\')">📝 ' + esc(memoSecOf(m, x) || memoTitle(m)) + '</span>'; }
 function getItem(pid, kind, id){ return live(P(pid)[kind]).filter(function(x){ return x.id === id; })[0]; }
 function toggleTodo(pid, id){
   if (!guard(pid)) return;
