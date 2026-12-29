@@ -669,6 +669,7 @@ function renderMemo(){
   var ed = cm ?
     '<div class="row"><button class="btn pri" onclick="convertMemo()">📋 체크·일정으로 정리</button>' +
     '<span class="hint">줄을 드래그로 선택하고 누르면 선택한 줄만 정리</span><span class="sp" style="flex:1"></span>' +
+    '<button class="btn" onclick="printMeeting()" title="이 메모를 회의록 양식으로 A4 한 장에 인쇄">🖨 회의록 인쇄</button>' +
     '<button class="btn red sm" onclick="delMemo()">🗑 삭제</button></div>' +
     '<textarea id="memoTa" placeholder="회의 내용을 바로 적으세요.&#10;&#10;- 성적서 제출 금요일까지&#10;- @김성호 측정 프로그램 확인 12/24&#10;- 유진테크 실사 회의 12/23 14시" oninput="memoInput(this)"' + (canEdit(cur.pid) ? "" : " readonly") + '>' + esc(cm.text) + '</textarea>' +
     '<div class="hint">작성법: 줄 앞에 "-" → 체크리스트 · 날짜+시간/회의·방문 → 일정 · "@이름" → 그 사람에게 배정 · 날짜: 12/24, 12월 24일, 내일, 금요일, 다음주 화요일, 24일까지 · 시간: 14:00, 오후 2시, 3시 반</div>'
@@ -701,6 +702,91 @@ function delMemo(){
   askYes("이 메모를 삭제할까요?<br><span class='hint'>이미 정리된 체크리스트·일정은 그대로 남습니다</span>", function(){
     m.deleted = true; touch(m); cur.memoId = null; markDirty("p:" + cur.pid); render(true);
   });
+}
+
+/* ================= 회의록 인쇄 (A4 한 장 꽉 차게) =================
+   [추가 2026-12-29] 메모를 QMS '회의·변경 기록'의 회의록 양식(문서번호·일시·제목·참석자·논의·결정·근거·조치·참석자 서명)으로 인쇄
+   · 메모 내용은 바꾸지 않음. 미리보기의 노란 칸에서 고친 것은 그 인쇄에만 적용
+   · 글자 크기는 한 장에 들어가는 가장 큰 크기로 자동 맞춤(13→9), 남는 자리는 칸을 늘려 채움. 9에서도 넘치면 여러 장 */
+var MP_H = 276, MP_CSS =
+  '.mp{width:190mm;min-height:' + MP_H + 'mm;display:flex;flex-direction:column;background:#fff;color:#101828;font-family:Pretendard,"맑은 고딕","Malgun Gothic",sans-serif;font-size:13px;line-height:1.55;box-sizing:border-box}' +
+  '.mp *{box-sizing:border-box}.mp h1{font-size:1.75em;margin:0 0 2px;text-align:center;letter-spacing:1px;line-height:1.4}.mp .sub{text-align:center;color:#475467;font-size:.92em;margin-bottom:8px}' +
+  '.mp table{width:100%;border-collapse:collapse;margin:0}.mp th,.mp td{border:1px solid #667085;padding:.38em .55em;vertical-align:top;text-align:left}.mp th{background:#EEF1F5;font-weight:700;white-space:nowrap}.mp .c{text-align:center}' +
+  '.mp h2{font-size:1.08em;margin:.75em 0 .3em;padding:.28em .6em;background:#1F2A44;color:#fff;border-radius:3px;break-after:avoid}' +
+  '.mp .bx{border:1px solid #667085;padding:.45em .6em;display:flex;flex-direction:column;flex:1 0 auto;min-height:3.6em}.mp .bx.b5{flex-grow:5;min-height:8em}.mp .bx.b2{flex-grow:2}' +
+  '.mp .ed{background:#FFFBEA;outline:none;white-space:pre-wrap;overflow-wrap:anywhere;min-height:1.55em}.mp .bx .ed{flex:1}.mp .ed:focus{background:#FFF3C4}' +
+  '.mp .sign td{height:48px;text-align:center;vertical-align:bottom;color:#98A2B3;font-size:.85em}.mp .m{color:#667085}.mp tr,.mp .sg{break-inside:avoid}' +
+  '.mp.long{display:block;min-height:0}';
+function mpParse(m){
+  var o = { title: "", when: "", place: "", att: "", content: [], dec: [], basis: [], acts: [] }, sec = "content", y0 = new Date(m.createdAt || now());
+  var S = { content: o.content, dec: o.dec, basis: o.basis };
+  var act = function(raw){ var t = raw.replace(MARK_RE, "").trim(); if (!t) return; var w = t.match(/@([^\s,@]+)/), r = classifyLine(raw, ""); if (!r) return;
+    var p = w ? findPerson(w[1]) : null, tx = r.text; if (w && !p) tx = tx.replace(w[0], " ").replace(/\s+/g, " ").trim();
+    o.acts.push({ t: tx, who: p ? p.name : (w ? w[1] : ""), due: r.date ? (r.end ? r.date + " ~ " + r.end : r.date) + (r.time ? " " + r.time : "") : "", st: mpState(m, r.text) }); };
+  var first = true;
+  String(m.text || "").split("\n").forEach(function(l){
+    var raw = l.trim(), k; if (!raw) { if (S[sec] && S[sec].length) S[sec].push(""); return; }
+    if (first) { first = false; if ((k = raw.match(/^\[\s*회의\s*\]\s*(.*)$/))) { o.title = k[1]; return; }
+      if (!/^(일시|참석자?|장소)\s*[:：]/.test(raw) && !/^[■◆●▶【]/.test(raw) && !MARK_RE.test(raw)) { o.title = raw.replace(/^회의\s*[:：]\s*/, ""); return; } }
+    if ((k = raw.match(/^(일시|장소|참석자?)\s*[:：]\s*(.*)$/))) { var f = k[1] === "일시" ? "when" : (k[1] === "장소" ? "place" : "att"); if (!o[f]) { o[f] = k[2]; return; } }
+    if (/^[■◆●▶【]/.test(raw)) { var h = raw.replace(/^[■◆●▶【]\s*/, "").replace(/】/, " ").trim();
+      var ns = /^(할\s*일|조치|액션|to.?do)/i.test(h) ? "act" : (/^(결정|합의)/.test(h) ? "dec" : (/^근거/.test(h) ? "basis" : "content"));
+      sec = ns; var rest = h.match(/[:：]\s*(.+)$/); if (ns === "content") { if (!/^(회의\s*)?(논의\s*)?(내용|사항)$/.test(h)) o.content.push(raw); } else if (rest && !/^[^:：]*\(\s*예/.test(h)) { if (ns === "act") act(rest[1]); else S[ns].push(rest[1]); }
+      return; }
+    var b = raw.replace(MARK_RE, "");
+    if (!b.trim() || /^[-*·•]$/.test(raw)) return;
+    if ((k = b.match(/^(결정|결정\s*사항|합의)\s*[:：]\s*(.+)$/))) { o.dec.push("- " + k[2]); return; }
+    if ((k = b.match(/^근거\s*[:：]\s*(.+)$/))) { o.basis.push("- " + k[1]); return; }
+    if ((k = b.match(/^(조치|할\s*일)\s*[:：]\s*(.+)$/))) { act(k[2]); return; }
+    if (sec === "act" || /@[^\s,@]+/.test(b)) { act(raw); return; }
+    S[sec].push(l.replace(/\s+$/, ""));
+  });
+  ["content", "dec", "basis"].forEach(function(n){ o[n] = o[n].join("\n").replace(/\n{3,}/g, "\n\n").trim(); });
+  if (!o.when) o.when = ymd(y0) + "(" + WDS[y0.getDay()] + ")";
+  return o;
+}
+// 이미 체크리스트로 정리한 항목이면 완료 여부
+function mpState(m, text){ var st = "", k = String(text || "").trim(); people().forEach(function(p){ live(P(p.id).todos).forEach(function(x){ if (x.memoId === m.id && String(x.text || "").trim() === k) st = x.done ? "완료" : (st || "진행"); }); }); return st; }
+function mpHtml(m){
+  var o = mpParse(m), ed = function(t){ return '<div class="ed" contenteditable="true">' + esc(t) + '</div>'; }, me = person(cur.pid) || {};
+  var d8 = ymd(new Date(m.createdAt || now())), wm = o.when.match(/(20\d{2})\D+(\d{1,2})\D+(\d{1,2})/); if (wm) d8 = wm[1] + "-" + pad(+wm[2]) + "-" + pad(+wm[3]);
+  var rows = o.acts.slice(); while (rows.length < 5) rows.push({ t: "", who: "", due: "", st: "" });
+  var names = o.att.split(/[,，\/·;]+/).map(function(x){ return x.trim(); }).filter(Boolean), sg = "", per = 4;
+  if (names.length) { sg = '<h2>참석자 확인 (' + names.length + '명)</h2><table class="sign">'; for (var i = 0; i < names.length; i += per) { var c = names.slice(i, i + per); while (c.length < per) c.push("");
+      sg += '<tr>' + c.map(function(n){ return '<th class="c" style="width:25%">' + esc(n) + '</th>'; }).join("") + '</tr><tr>' + c.map(function(n){ return '<td>' + (n ? "(서명)" : "") + '</td>'; }).join("") + '</tr>'; } sg += '</table>'; }
+  else sg = '<h2>확인</h2><table class="sign"><tr><th class="c">작성</th><th class="c">검토</th><th class="c">승인</th></tr><tr><td>(서명)</td><td>(서명)</td><td>(서명)</td></tr></table>';
+  return '<div class="mp"><h1>회 의 록</h1><div class="sub">㈜엔티엘 품질팀 · 문서번호 MT-' + d8.replace(/-/g, "") + '-' + esc(String(m.id).slice(-4)) + ' · 작성일 ' + todayStr() + '</div>' +
+    '<table><tr><th style="width:5.5em">일시</th><td>' + ed(o.when) + '</td><th style="width:5.5em">장소</th><td style="width:32%">' + ed(o.place) + '</td></tr><tr><th>제목</th><td colspan="3">' + ed(o.title) + '</td></tr><tr><th>참석자</th><td colspan="3">' + ed(o.att) + '</td></tr></table>' +
+    '<h2>1. 논의 내용</h2><div class="bx b5">' + ed(o.content) + '</div><h2>2. 결정 사항</h2><div class="bx b2">' + ed(o.dec) + '</div><h2>3. 근거</h2><div class="bx">' + ed(o.basis) + '</div>' +
+    '<h2>4. 조치 항목</h2><table><tr><th class="c" style="width:2.6em">No</th><th>조치 내용</th><th style="width:15%">담당</th><th style="width:17%">기한</th><th style="width:10%">상태</th></tr>' +
+    rows.map(function(a, i){ return '<tr><td class="c">' + (i + 1) + '</td><td>' + ed(a.t) + '</td><td>' + ed(a.who) + '</td><td>' + ed(a.due) + '</td><td>' + ed(a.st) + '</td></tr>'; }).join("") + '</table>' +
+    '<div class="m" style="margin-top:.4em;font-size:.88em">작성 ' + esc(me.name || "") + ' · ' + esc(new Date(m.createdAt || now()).toLocaleString("ko-KR")) + '</div><div class="sg">' + sg + '</div></div>';
+}
+// 한 장에 들어가는 가장 큰 글자 크기로 (여러 장이면 장수)
+function mpFit(el){
+  var lim = document.createElement("div"); lim.style.cssText = "position:absolute;visibility:hidden;height:" + MP_H + "mm"; el.parentNode.appendChild(lim); var H = lim.offsetHeight; lim.remove();
+  el.classList.remove("long"); var fs = 13, ok = false;
+  for (; fs >= 9; fs -= .5) { el.style.fontSize = fs + "px"; if (el.offsetHeight <= H + 1) { ok = true; break; } }
+  if (!ok) { fs = 11; el.style.fontSize = fs + "px"; el.classList.add("long"); }
+  var n = $("#mpInfo"); if (n) n.textContent = ok ? "A4 1장 · 글자 " + fs : "내용이 많아 여러 장으로 나옵니다 (약 " + Math.ceil(el.offsetHeight / H) + "장)";
+  return ok;
+}
+function printMeeting(){
+  var m = curMemo(); if (!m) return; if (!String(m.text || "").trim()) { toast("메모 내용이 없습니다"); return; }
+  closeModal(); var d = document.createElement("div"); d.className = "ov"; d.id = "mpOv"; d.style.cssText = "flex-direction:column;align-items:center;justify-content:flex-start;overflow:auto;padding:0 8px 20px";
+  d.innerHTML = '<style>' + MP_CSS + '</style><div class="row" style="position:sticky;top:0;left:0;z-index:2;background:#1F2A44;color:#fff;border-radius:0 0 10px 10px;padding:10px 14px;margin-bottom:12px;width:min(210mm,100%)"><b>🗒 회의록 인쇄</b><span id="mpInfo" style="font-size:13px"></span><span style="font-size:12px;opacity:.8">노란 칸은 고칠 수 있습니다 (메모는 그대로)</span><span style="flex:1"></span><button class="btn pri" onclick="mpPrint()">🖨 인쇄 / PDF</button><button class="btn" style="color:#1d2939" onclick="closeModal()">닫기</button></div>' +
+    '<div id="mpPg" style="background:#fff;padding:10mm;box-shadow:0 10px 30px rgba(0,0,0,.25)">' + mpHtml(m) + '</div>';
+  document.body.appendChild(d); var pg = $("#mpPg"), el = pg.querySelector(".mp"), t = null; mpFit(el);
+  var z = Math.min(1, (d.clientWidth - 16) / pg.offsetWidth); if (z < 1) pg.style.zoom = z;
+  pg.addEventListener("input", function(){ clearTimeout(t); t = setTimeout(function(){ if (!document.body.contains(el)) return; var z0 = pg.style.zoom; pg.style.zoom = ""; mpFit(el); pg.style.zoom = z0; }, 250); });
+  pg.addEventListener("paste", function(e){ var c = e.clipboardData; if (!c) return; e.preventDefault(); document.execCommand("insertText", false, c.getData("text/plain")); });
+}
+function mpPrint(){
+  var el = $("#mpPg .mp"); if (!el) return; var z0 = $("#mpPg").style.zoom; $("#mpPg").style.zoom = ""; mpFit(el); $("#mpPg").style.zoom = z0;
+  var html = '<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>회의록</title><link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css"><style>@page{size:A4 portrait;margin:10mm}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}html,body{margin:0}' + MP_CSS + '.mp .ed{background:transparent!important}</style></head><body>' + el.outerHTML.replace(/ contenteditable="true"/g, "") + '</body></html>';
+  var f = $("#mpFrame"); if (f) f.remove(); f = document.createElement("iframe"); f.id = "mpFrame"; f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0"; document.body.appendChild(f);
+  var w = f.contentWindow, x = w.document; x.open(); x.write(html); x.close(); window.__mpHtml = html;
+  setTimeout(function(){ try { w.focus(); w.print(); } catch(e){ toast("인쇄 창을 열지 못했습니다"); } }, 700);
 }
 
 /* ---- 메모 → 체크/일정 정리 ---- */
